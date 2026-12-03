@@ -74,6 +74,15 @@ type SendMessageParams struct {
 	ScheduleDate int64  // unix seconds; 0 sends now, otherwise Telegram holds it as a scheduled message
 }
 
+type MarkReadParams struct {
+	ChatID   int64
+	ChatType ChatType
+}
+
+type MarkReadResult struct {
+	OK bool `json:"ok"`
+}
+
 type SendFileParams struct {
 	ChatID   int64
 	ChatType ChatType

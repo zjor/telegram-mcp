@@ -49,6 +49,15 @@ type fakeTelegram struct {
 	sendFileParams tg.SendFileParams
 	sendFileResult *tg.SendFileResult
 	sendFileErr    error
+
+	markCalled bool
+	markParams tg.MarkReadParams
+}
+
+func (f *fakeTelegram) MarkRead(_ context.Context, p tg.MarkReadParams) (*tg.MarkReadResult, error) {
+	f.markCalled = true
+	f.markParams = p
+	return &tg.MarkReadResult{OK: true}, nil
 }
 
 func (f *fakeTelegram) SendFile(_ context.Context, p tg.SendFileParams) (*tg.SendFileResult, error) {
@@ -176,7 +185,7 @@ func TestListTools(t *testing.T) {
 		readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 		got[tool.Name] = readOnly
 	}
-	want := map[string]bool{"list_chats": true, "read_chat": true, "send_message": false, "get_user": true, "list_participants": true, "download_media": true, "send_file": false}
+	want := map[string]bool{"list_chats": true, "read_chat": true, "send_message": false, "get_user": true, "list_participants": true, "download_media": true, "send_file": false, "mark_read": false}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -665,4 +674,27 @@ func TestNew_ListsSendFile(t *testing.T) {
 		}
 	}
 	t.Fatal("send_file not listed")
+}
+
+func TestMarkRead(t *testing.T) {
+	fake := &fakeTelegram{}
+	cs := newSession(t, fake)
+	res := callTool(t, cs, "mark_read", map[string]any{"chat_id": 7, "chat_type": "channel"})
+	if res.IsError {
+		t.Fatalf("error: %s", resultText(t, res))
+	}
+	want := tg.MarkReadParams{ChatID: 7, ChatType: tg.ChatChannel}
+	if fake.markParams != want {
+		t.Fatalf("params = %+v, want %+v", fake.markParams, want)
+	}
+}
+
+func TestMarkRead_BadInput(t *testing.T) {
+	fake := &fakeTelegram{}
+	cs := newSession(t, fake)
+	expectToolError(t, callTool(t, cs, "mark_read", map[string]any{"chat_id": 0, "chat_type": "private"}), "chat_id is required")
+	expectToolError(t, callTool(t, cs, "mark_read", map[string]any{"chat_id": 7, "chat_type": "x"}), "chat_type must be")
+	if fake.markCalled {
+		t.Fatal("backend called")
+	}
 }

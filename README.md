@@ -1,7 +1,7 @@
 | `TELEGRAM_MCP_DEBUG` | no | Set to `1` to log every Telegram call (method, duration, result or error) and gotd connection events to stderr. Payloads are not logged. |
 # telegram-mcp
 
-An MCP server for Telegram. It runs as your own user account over MTProto, not as a bot. It has seven tools: `list_chats`, `read_chat`, `send_message`, `send_file`, `get_user`, `list_participants` and `download_media`. It cannot edit or delete anything.
+An MCP server for Telegram. It runs as your own user account over MTProto, not as a bot. It has eight tools: `list_chats`, `read_chat`, `send_message`, `send_file`, `get_user`, `list_participants`, `download_media` and `mark_read`. It cannot edit or delete anything.
 
 `get_user` returns the profile details of one user, found by `user_id` or `username`. Phone number and birthday appear only when Telegram shows them to you.
 
@@ -81,7 +81,7 @@ claude mcp add telegram -e TELEGRAM_API_ID=… -e TELEGRAM_API_HASH=… -- /abso
 
 ## Tools
 
-`send_message` and `send_file` send messages. All other tools are read-only. Each result is JSON.
+`send_message` and `send_file` send messages. `mark_read` changes the read state. All other tools are read-only. Each result is JSON.
 
 ### `list_chats`
 
@@ -310,6 +310,19 @@ Output:
 Voice messages are saved as `.ogg` (Opus). Photos are saved in their largest size as `.jpg`. If the file already exists, it is returned without a new download. A failed download leaves no partial file.
 
 Errors: `message not found`, `message has no media`, `media cannot be downloaded` (location, contact, poll, link preview), and `file is N bytes, limit is M` when the file is larger than `TELEGRAM_MCP_MAX_DOWNLOAD_MB`.
+
+### `mark_read`
+
+Mark all messages of one chat as read. This cannot be undone. In private chats and groups the other side sees that you read the messages.
+
+Input:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `chat_id` | int64, required | `id` from `list_chats`. `0` fails with `chat_id is required`. |
+| `chat_type` | string, required | `type` from `list_chats` |
+
+Output: `{ "ok": true }`. Unread mentions, reactions and the manual "unread" mark are not cleared.
 
 ### Paging example
 
