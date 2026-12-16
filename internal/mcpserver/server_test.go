@@ -54,6 +54,11 @@ type fakeTelegram struct {
 	reactParams tg.SendReactionParams
 	reactResult *tg.SendReactionResult
 	reactErr    error
+
+	markCalled bool
+	markParams tg.MarkReadParams
+	markResult *tg.MarkReadResult
+	markErr    error
 }
 
 func (f *fakeTelegram) SendReaction(_ context.Context, p tg.SendReactionParams) (*tg.SendReactionResult, error) {
@@ -63,6 +68,15 @@ func (f *fakeTelegram) SendReaction(_ context.Context, p tg.SendReactionParams) 
 		return nil, f.reactErr
 	}
 	return f.reactResult, nil
+}
+
+func (f *fakeTelegram) MarkRead(_ context.Context, p tg.MarkReadParams) (*tg.MarkReadResult, error) {
+	f.markCalled = true
+	f.markParams = p
+	if f.markErr != nil {
+		return nil, f.markErr
+	}
+	return f.markResult, nil
 }
 
 func (f *fakeTelegram) SendFile(_ context.Context, p tg.SendFileParams) (*tg.SendFileResult, error) {
@@ -190,7 +204,7 @@ func TestListTools(t *testing.T) {
 		readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 		got[tool.Name] = readOnly
 	}
-	want := map[string]bool{"list_chats": true, "read_chat": true, "send_message": false, "get_user": true, "list_participants": true, "download_media": true, "send_file": false, "send_reaction": false}
+	want := map[string]bool{"list_chats": true, "read_chat": true, "send_message": false, "get_user": true, "list_participants": true, "download_media": true, "send_file": false, "send_reaction": false, "mark_read": false}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -733,5 +747,40 @@ func TestSendReaction_RemoveNoReactions(t *testing.T) {
 	}
 	if !fake.reactCalled || len(fake.reactParams.Reactions) != 0 {
 		t.Fatalf("called = %v, params = %+v; want a call with no reactions", fake.reactCalled, fake.reactParams)
+	}
+}
+
+func TestMarkRead_Passthrough(t *testing.T) {
+	for _, ct := range []tg.ChatType{tg.ChatPrivate, tg.ChatGroup, tg.ChatSupergroup, tg.ChatChannel} {
+		t.Run(string(ct), func(t *testing.T) {
+			fake := &fakeTelegram{markResult: &tg.MarkReadResult{OK: true}}
+			cs := newSession(t, fake)
+			res := callTool(t, cs, "mark_read", map[string]any{"chat_id": 7, "chat_type": string(ct)})
+			if res.IsError {
+				t.Fatalf("error: %s", resultText(t, res))
+			}
+			if want := (tg.MarkReadParams{ChatID: 7, ChatType: ct}); fake.markParams != want {
+				t.Fatalf("params = %+v, want %+v", fake.markParams, want)
+			}
+			if got := resultText(t, res); got != `{"ok":true}` {
+				t.Fatalf("result = %s, want {\"ok\":true}", got)
+			}
+		})
+	}
+}
+
+func TestMarkRead_BackendError(t *testing.T) {
+	fake := &fakeTelegram{markErr: errors.New("channels.readHistory: rpc error code 400: CHANNEL_PRIVATE")}
+	cs := newSession(t, fake)
+	expectToolError(t, callTool(t, cs, "mark_read", map[string]any{"chat_id": 7, "chat_type": "channel"}), "CHANNEL_PRIVATE")
+}
+
+func TestMarkRead_BadInput(t *testing.T) {
+	fake := &fakeTelegram{}
+	cs := newSession(t, fake)
+	expectToolError(t, callTool(t, cs, "mark_read", map[string]any{"chat_id": 0, "chat_type": "private"}), "chat_id is required")
+	expectToolError(t, callTool(t, cs, "mark_read", map[string]any{"chat_id": 7, "chat_type": "x"}), "chat_type must be")
+	if fake.markCalled {
+		t.Fatal("backend called")
 	}
 }

@@ -25,6 +25,7 @@ type Telegram interface {
 	ListParticipants(ctx context.Context, p tg.ListParticipantsParams) (*tg.ListParticipantsResult, error)
 	DownloadMedia(ctx context.Context, p tg.DownloadMediaParams) (*tg.DownloadMediaResult, error)
 	SendFile(ctx context.Context, p tg.SendFileParams) (*tg.SendFileResult, error)
+	MarkRead(ctx context.Context, p tg.MarkReadParams) (*tg.MarkReadResult, error)
 	SendReaction(ctx context.Context, p tg.SendReactionParams) (*tg.SendReactionResult, error)
 }
 
@@ -42,6 +43,11 @@ type SendFileInput struct {
 	Kind     string `json:"kind"      jsonschema:"photo, document, audio, voice, video or video_note"`
 	Caption  string `json:"caption,omitempty"  jsonschema:"optional caption in Markdown, same syntax as send_message"`
 	ReplyTo  int    `json:"reply_to,omitempty" jsonschema:"optional id of a message from read_chat to reply to"`
+}
+
+type MarkReadInput struct {
+	ChatID   int64  `json:"chat_id"   jsonschema:"id from list_chats"`
+	ChatType string `json:"chat_type" jsonschema:"private, group, supergroup or channel"`
 }
 
 type DownloadMediaInput struct {
@@ -88,6 +94,7 @@ type GetUserInput struct {
 
 const (
 	sendReactionDescription     = "Set or remove your reaction on one message. Sends no message. Pass chat_id and chat_type from list_chats and message_id from read_chat. reactions is a list of emoji, or custom:<id> for a custom emoji; an empty list removes your reaction. Paid (Stars) reactions are not supported. In channels reactions are anonymous; in groups other members see your name. Telegram errors such as REACTION_INVALID or FLOOD_WAIT are returned as they are."
+	markReadDescription         = "Mark all messages of one chat as read. Use it only when the user asks; read_chat does not mark anything as read. In private chats and groups the other side sees a read receipt, which cannot be taken back. Pass chat_id and chat_type from list_chats."
 	sendFileDescription         = "Send a local file to a chat as yourself. kind is photo, document, audio, voice, video or video_note. Pass chat_id and chat_type from list_chats. The path must be inside a folder allowed by TELEGRAM_MCP_SEND_DIRS. voice needs an OGG/Opus file. video needs an MP4 (H.264). video_note needs a square MP4 (H.264) of at most 60 s. The server does not convert files."
 	downloadMediaDescription    = "Download the attachment of one message (voice, audio, video, photo, document, sticker) to a local file and return its path. Pass chat_id and chat_type from list_chats and message_id from read_chat. The file content is not returned."
 	getUserDescription          = "Get all profile details Telegram shows for one user: name, username, phone, bio, birthday, status, relation to you, account flags, business info. Pass user_id (chat_id of a private chat from list_chats) or username. Fields Telegram hides are omitted."
@@ -98,8 +105,8 @@ const (
 )
 
 // New builds an MCP server with the list_chats, read_chat, send_message,
-// get_user, list_participants, download_media, send_file and send_reaction
-// tools.
+// get_user, list_participants, download_media, send_file, send_reaction
+// and mark_read tools.
 func New(t Telegram) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "telegram-mcp", Version: Version}, nil)
 
@@ -148,7 +155,29 @@ func New(t Telegram) *mcp.Server {
 		Description: sendReactionDescription,
 	}, sendReactionHandler(t))
 
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "mark_read",
+		Description: markReadDescription,
+	}, markReadHandler(t))
+
 	return s
+}
+
+func markReadHandler(t Telegram) mcp.ToolHandlerFor[MarkReadInput, *tg.MarkReadResult] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in MarkReadInput) (*mcp.CallToolResult, *tg.MarkReadResult, error) {
+		if in.ChatID == 0 {
+			return nil, nil, errors.New("chat_id is required")
+		}
+		chatType, err := parseChatType(in.ChatType)
+		if err != nil {
+			return nil, nil, err
+		}
+		res, err := t.MarkRead(ctx, tg.MarkReadParams{ChatID: in.ChatID, ChatType: chatType})
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, res, nil
+	}
 }
 
 func sendFileHandler(t Telegram) mcp.ToolHandlerFor[SendFileInput, *tg.SendFileResult] {
